@@ -41,6 +41,7 @@
   "use strict";
   const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const selected = window.EXPERIMENT_QUESTIONS; // 全44問を表の順に表示。
+  selected.forEach(q => { if (q.images) q.images = q.images.map(p => p.replace(/^images\//, "")); });
   let experimentStartedAt = null;
   let clockInterval = null;
 
