@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文章理解実験・予備実験版</title>
+  <script src="https://unpkg.com/jspsych@8.3.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-button-response@2.1.0"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-preload@2.1.0"></script>
+  <link rel="stylesheet" href="https://unpkg.com/jspsych@8.3.0/css/jspsych.css">
+  <script src="questions.js"></script>
+  <style>
+    :root { color-scheme: light; }
+    body { background:#f4f7fa; color:#16283a; font:17px/1.7 system-ui,-apple-system,"Noto Sans JP",sans-serif; }
+    .jspsych-content { max-width:980px; padding:16px; }
+    .image-trial .jspsych-content { max-width:1600px; }
+    .image-trial .passage, .image-trial .prompt { max-width:960px; }
+    .panel { padding:clamp(20px,4vw,38px); text-align:left; background:white; border:1px solid #dce5eb;
+      border-radius:14px; box-shadow:0 8px 30px #17324b0b; }
+    .meta { color:#436078; font-size:.95rem; }
+    .timer { color:#075785; font-weight:750; font-variant-numeric:tabular-nums; }
+    .passage { padding:18px 20px; background:#f0f4f8; border-radius:9px; white-space:pre-wrap; font-size:1.14rem; }
+    .prompt { font-size:1.18rem; font-weight:750; margin:22px 0 0; }
+    .help { font-size:.91rem; color:#556b7d; }
+    #jspsych-html-button-response-btngroup { display:grid; grid-template-columns:1fr; gap:12px; margin:14px 0; }
+    .image-trial #jspsych-html-button-response-btngroup { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .jspsych-btn { margin:0 !important; width:100%; border:1.5px solid #99aab8; border-radius:9px;
+      background:white; color:#122d44; font:inherit; cursor:pointer; text-align:left; padding:13px 17px;
+      white-space:normal; }
+    .jspsych-btn:hover,.jspsych-btn:focus-visible { border-color:#075785; background:#edf6fb; outline:2px solid #075785; }
+    .image-option { display:block; }
+    .image-option img { display:block; width:100%; height:auto; }
+    .choice-label { display:block; font-weight:700; margin-bottom:6px; }
+    .primary { border:0; background:#075785; color:white; border-radius:9px; padding:12px 18px;
+      font:inherit; cursor:pointer; }
+    @media(max-width:640px) { .image-trial #jspsych-html-button-response-btngroup {grid-template-columns:1fr;} }
+  </style>
+</head>
+<body>
+<script>
+  "use strict";
+  const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+  const selected = window.EXPERIMENT_QUESTIONS; // 全44問を表の順に表示。
+  let experimentStartedAt = null;
+  let clockInterval = null;
+
+  function escapeHTML(v) {
+    return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function displayElapsed() {
+    const node = document.getElementById("elapsed");
+    if (!node || experimentStartedAt === null) return;
+    const seconds = Math.floor((performance.now()-experimentStartedAt)/1000);
+    node.textContent = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
+  }
+  function choiceHTML(q,index) {
+    const letter = "アイウエ"[index];
+    if (q.kind === "image") return `<span class="image-option"><span class="choice-label">${letter}</span>
+      <img src="${encodeURI(q.images[index])}" alt="選択肢 ${letter} の画像"></span>`;
+    return `${letter}　${escapeHTML(q.choices[index])}`;
+  }
+  function downloadCSV() {
+    const trials = jsPsych.data.get().filter({task:"question"}).values();
+    const lines = ["問題番号,回答時間_秒,正誤"];
+    for (const trial of trials) {
+      const time = typeof trial.rt === "number" ? (trial.rt/1000).toFixed(3) : "";
+      const status = trial.correct === true ? "正答" : trial.correct === false ? "誤答" : "未回答";
+      lines.push(`${trial.question_id},${time},${status}`);
+    }
+    const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+    const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+    const a = document.createElement("a");
+    a.href=url; a.download=`pretest_${sessionId}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  const jsPsych = initJsPsych({
+    on_finish: () => {
+      clearInterval(clockInterval);
+      const rows = jsPsych.data.get().filter({task:"question"}).values();
+      const totalMs = experimentStartedAt === null ? null : Math.round(performance.now()-experimentStartedAt);
+      document.body.innerHTML = `<main class="jspsych-content panel" style="margin:7vh auto">
+        <h1>終了しました</h1>
+        <p>回答済み：${rows.filter(r=>r.response!==null).length} / ${selected.length} 問</p>
+        <p>全体の所要時間：${totalMs===null ? "不明" : (totalMs/1000).toFixed(1)+" 秒"}</p>
+        <button class="primary" id="download" type="button">回答データをCSVで保存</button>
+        <p class="help">CSVには問題番号・回答時間（秒）・正誤だけが入ります。回答はサーバーには送信されません。</p>
+      </main>`;
+      document.getElementById("download").addEventListener("click",downloadCSV);
+    }
+  });
+
+    const imagePaths = [...new Set(selected.flatMap(q=>q.images || []))];
+    const preload = {type:jsPsychPreload,images:imagePaths,show_progress_bar:true};
+    const intro = {type:jsPsychHtmlButtonResponse,
+      stimulus:`<div class="panel"><p class="meta">予備実験・全${selected.length}問</p>
+        <h1>文章を読んで、4つから選んでください</h1>
+        <p>最初の問題が表示されてから、回答し終わるまでの時間を記録します。制限時間はありません。</p>
+        <p class="help">音声は使用しません。最後に表示されるボタンから結果のCSVを保存してください。</p></div>`,
+      choices:["問題を始める"],data:{task:"introduction"}};
+    const timeline=[preload,intro];
+    selected.forEach((q,position)=> {
+      const trial={type:jsPsychHtmlButtonResponse,
+        stimulus:()=>`<div class="panel"><p class="meta">問題 ${position+1} / ${selected.length} ・ 元の番号 ${q.id}
+          ・ 経過 <span class="timer" id="elapsed">0:00</span></p>
+          <p class="passage">${escapeHTML(q.passage)}</p>
+          <p class="prompt">${escapeHTML(q.prompt)}</p>
+          <p class="help">選択肢を1つ選んでください。</p></div>`,
+        choices:q.choices.map((_,i)=>choiceHTML(q,i)),
+        response_ends_trial:true,
+        data:{task:"question",question_id:q.id},
+        on_load:()=> {
+          if(experimentStartedAt===null) experimentStartedAt=performance.now();
+          document.body.classList.toggle("image-trial",q.kind==="image");
+          displayElapsed();
+          clearInterval(clockInterval); clockInterval=setInterval(displayElapsed,200);
+        },
+        on_finish:data=> {
+          clearInterval(clockInterval);
+          const chosen=data.response===null ? null : Number(data.response)+1;
+          data.response=chosen;
+          data.correct=q.correct===null || chosen===null ? null : chosen===q.correct;
+        }
+      };
+      timeline.push(trial);
+    });
+    jsPsych.run(timeline);
+</script>
+</body>
+</html>
